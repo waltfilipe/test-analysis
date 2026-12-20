@@ -86,6 +86,31 @@ python -m voicesim exemplos/conversa.txt -b xtts -v "Ana Florence" -o saida/ana.
 
 **4. Kokoro e Edge** também têm vozes prontas (`--listar-vozes`). As do Kokoro rodam offline e as do Edge precisam de internet.
 
+## Tons de voz (meloso, bravo, irônico...)
+
+```
+[tom: meloso] Ai, amor... que saudade de você.
+[tom: bravo] Mas você nem me ligou ontem!
+[tom: ironico] Claro, claro. Você estava muito ocupado.
+[tom: normal] Enfim.
+```
+
+Cada tom age em duas camadas:
+
+1. **Áudio de referência (o que mais muda o resultado).** No `xtts` e no `f5`, `[tom: bravo]` usa `amostras/tons/bravo.wav` como referência, e o modelo copia o jeito de falar dele. Grave **a mesma pessoa** em todos os tons, com 6 a 15 s cada; o guia completo está em [`amostras/tons/LEIAME.md`](amostras/tons/LEIAME.md). Para diálogos, use subpastas por voz: `amostras/tons/ana/bravo.wav`.
+2. **Ajustes de ritmo (em qualquer backend).** Velocidade, pausas, frequência e volume das respirações, e volume da fala. Por exemplo, bravo fala mais rápido e com menos pausa, e meloso fala mais devagar e respira mais.
+
+Tons com ajuste pronto: `meloso`, `carinhoso`, `sedutor`, `bravo`, `irritado`, `ironico`, `debochado`, `triste`, `cansado`, `animado`, `feliz`, `calmo`, `nervoso`, `assustado`, `sussurro`. Sinônimos comuns também funcionam (`raiva`, `sarcastico`, `doce`...). Qualquer outro nome funciona se existir o áudio de referência correspondente.
+
+```bash
+python -m voicesim --listar-tons
+```
+```bash
+python -m voicesim exemplos/tons.txt -b xtts -v "Ana Florence" -o saida/tons.wav --verbose
+```
+
+Limitações: as vozes prontas do XTTS (como "Ana Florence") só têm o tom neutro, então sem referência o tom muda só no ritmo. E como a referência substitui a voz, o resultado soa como a pessoa da gravação, não como a voz pronta. A ironia depende muito do texto: "Sério? Ótimo. Que maravilha." funciona melhor que "Isso é ótimo."
+
 ## Uso
 
 ```bash
@@ -146,6 +171,7 @@ Cada marcação tem nome em português ou em inglês. Acentos e maiúsculas são
 | `[tosse]`, `[pigarro]`, `[susto]` | tosse, limpar a garganta, inspiração de susto |
 | `[pausa 0.8]` | silêncio, em segundos |
 | `[voz: nome]`, `[velocidade: 1.1]` | troca a voz ou a velocidade dali em diante |
+| `[tom: bravo]`, `[tom: normal]` | troca o tom de voz (veja "Tons de voz") |
 | linha em branco | novo parágrafo: pausa maior e respiração |
 | `# texto` | comentário |
 

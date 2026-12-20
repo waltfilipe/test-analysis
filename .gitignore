@@ -6,3 +6,6 @@ saida/
 *.mp3
 !exemplos/vozes/*.wav
 exemplos/audio/
+amostras/**/*.flac
+amostras/**/*.ogg
+amostras/**/*.txt

@@ -24,6 +24,8 @@ Marcações aceitas (português ou inglês, sem diferenciar acentos/maiúsculas)
     [pausa 0.5]               silêncio (segundos)
     [voz: nome]               troca a voz (diálogos)
     [velocidade: 1.1]         velocidade da fala
+    [tom: bravo]              troca o tom (usa amostras/tons/bravo.wav como referência no xtts/f5);
+                              [tom: normal] volta ao tom neutro
 """
 from __future__ import annotations
 
@@ -61,6 +63,7 @@ ALIASES = {
     "pause": ["pausa", "pause", "silencio", "espera"],
     "voice": ["voz", "voice", "falante", "speaker"],
     "speed": ["velocidade", "speed", "ritmo"],
+    "tone": ["tom", "tone", "emocao", "estilo", "humor"],
 }
 _LOOKUP = {alias: canon for canon, names in ALIASES.items() for alias in names}
 

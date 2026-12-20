@@ -1,0 +1,12 @@
+# Tons: grave amostras/tons/<tom>.wav (mesma pessoa em todos) para o xtts/f5 copiar o jeito de falar.
+# Sem os áudios, só os ajustes de ritmo são aplicados.
+
+[tom: meloso] Ai, amor... [suspiro] que saudade de você. Faz tanto tempo, né?
+
+[tom: bravo] Mas você nem me ligou ontem! Eu fiquei esperando a noite inteira!
+
+[tom: ironico] Claro, claro. [riso] Você estava muito ocupado, eu imagino.
+
+[tom: triste] [respira] Tá bom. Deixa pra lá.
+
+[tom: normal] Enfim, a gente conversa amanhã.

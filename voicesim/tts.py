@@ -30,6 +30,8 @@ class TTSBackend:
     default_voice: str | None = None
     # tags do roteiro que o modelo sabe produzir sozinho (tag interna -> texto do modelo)
     native_tags: dict[str, str] = {}
+    # True = aceita um áudio de referência em `voice` e copia o jeito de falar dele (usado pelos tons)
+    supports_reference = False
 
     def synthesize(self, text: str, voice: str | None = None, speed: float = 1.0) -> tuple[np.ndarray, int]:
         raise NotImplementedError
@@ -125,6 +127,7 @@ class XTTSBackend(TTSBackend):
 
     name = "xtts"
     default_voice = "Ana Florence"
+    supports_reference = True
 
     def __init__(self, lang: str = "pt", device: str | None = None, model: str | None = None,
                  temperature: float = 0.75, **_):
@@ -184,6 +187,7 @@ class F5Backend(TTSBackend):
 
     name = "f5"
     default_voice = None
+    supports_reference = True
 
     def __init__(self, model: str | None = None, ref_text: str = "", device: str | None = None, **_):
         from f5_tts.api import F5TTS  # pip install f5-tts
@@ -204,7 +208,12 @@ class F5Backend(TTSBackend):
     def synthesize(self, text, voice=None, speed=1.0):
         if not voice or not os.path.isfile(voice):
             raise ValueError("o backend f5 precisa de um áudio de referência: -v referencia.wav")
-        wav, sr, _ = self.f5.infer(ref_file=voice, ref_text=self.ref_text, gen_text=text, speed=speed,
+        ref_text = self.ref_text
+        side = os.path.splitext(voice)[0] + ".txt"  # transcrição ao lado do áudio (ex.: tons/bravo.txt)
+        if os.path.isfile(side):
+            with open(side, encoding="utf-8") as f:
+                ref_text = f.read().strip()
+        wav, sr, _ = self.f5.infer(ref_file=voice, ref_text=ref_text, gen_text=text, speed=speed,
                                    remove_silence=False)
         return _to_mono_float(wav), sr
 

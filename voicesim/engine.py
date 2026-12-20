@@ -13,7 +13,7 @@ import numpy as np
 import soundfile as sf
 from scipy import signal
 
-from . import dsp, effects, nonverbal
+from . import dsp, effects, nonverbal, tones
 from .script import Tag, Text, parse, split_sentences
 from .tts import TTSBackend, get_backend
 
@@ -25,6 +25,8 @@ class Config:
     backend: str = "kokoro"
     voice: str | None = None
     speed: float = 1.0
+    tone: str | None = None           # tom inicial (ver tones.py)
+    tones_dir: str | None = "amostras/tons"  # pasta com <tom>.wav de referência
     lang: str | None = None  # repassado ao backend (kokoro: 'p', xtts: 'pt')
     sr: int = 24000
     seed: int | None = None
@@ -66,6 +68,7 @@ class Renderer:
         self.rng = np.random.default_rng(self.cfg.seed)
         self._f0: dict[str, float] = {}
         self.log: list[tuple[float, str]] = []
+        self.warnings: list[str] = []
 
     # ------------------------------------------------------------------ util
     def _resample(self, a: np.ndarray, sr: int) -> np.ndarray:
@@ -95,7 +98,7 @@ class Renderer:
         return a[s:t]
 
     # ------------------------------------------------------------------ partes
-    def _speak(self, text: str, voice: str | None, speed: float) -> np.ndarray:
+    def _speak(self, text: str, voice: str | None, speed: float, gain_db: float = 0.0) -> np.ndarray:
         rng = self.rng
         if self.cfg.humanize:
             speed *= rng.uniform(0.97, 1.03)
@@ -105,14 +108,14 @@ class Renderer:
         key = voice or "_default"
         if key not in self._f0:
             self._f0[key] = dsp.estimate_f0(a, self.cfg.sr) or 160.0
-        gain = dsp.db_to_lin(rng.uniform(-1.2, 1.2)) if self.cfg.humanize else 1.0
+        gain = dsp.db_to_lin(gain_db + (rng.uniform(-1.2, 1.2) if self.cfg.humanize else 0.0))
         return dsp.fade(dsp.set_rms(a, SPEECH_RMS * gain), self.cfg.sr, 0.004, 0.015)
 
-    def _nonverbal(self, name: str, arg: str | None, voice: str | None) -> np.ndarray:
+    def _nonverbal(self, name: str, arg: str | None, voice: str | None, breath_extra_db: float = 0.0) -> np.ndarray:
         f0 = self._f0.get(voice or "_default", 160.0)
         x = nonverbal.SOUNDS[name](self.cfg.sr, self.rng, f0, arg)
         if name in ("breath", "short_breath", "deep_breath", "exhale", "gasp"):
-            db = self.cfg.breath_db + (6 if name == "gasp" else 0)
+            db = self.cfg.breath_db + breath_extra_db + (6 if name == "gasp" else 0)
         elif name in ("click", "swallow"):
             db = self.cfg.click_db
         else:
@@ -169,7 +172,29 @@ class Renderer:
         tokens = self._prepare(parse(script))
         parts: list[np.ndarray] = [self._silence(cfg.lead_in)]
         pos = cfg.lead_in
-        voice, speed = cfg.voice, cfg.speed
+        voice, speed, tone = cfg.voice, cfg.speed, cfg.tone
+        clones = getattr(self.backend, "supports_reference", False)
+
+        def tone_state():
+            """(voz efetiva, preset) para o tom atual."""
+            p = tones.preset(tone)
+            ref = tones.find_reference(cfg.tones_dir, tone, voice) if tone and clones else None
+            return (ref or voice), p
+
+        def announce_tone():
+            if not tone:
+                return
+            ref = tones.find_reference(cfg.tones_dir, tone, voice)
+            known = tones.normalize(tone) in tones.PRESETS
+            if clones and not ref:
+                self.warnings.append(f"tom '{tone}': sem áudio de referência em {cfg.tones_dir}/ "
+                                     f"({'só ajustes de ritmo' if known else 'tom ignorado'})")
+            elif not clones and not known:
+                self.warnings.append(f"tom '{tone}': o backend {self.backend.name} não usa referência "
+                                     "e não há preset com esse nome; tom ignorado")
+            self.log.append((pos, f"tom: {tone}" + (f" (referência: {ref})" if ref and clones else "")))
+
+        announce_tone()
         since_breath = 1e9          # segundos de fala desde a última respiração
         breathed_just_now = False
         silent_for = cfg.lead_in
@@ -190,6 +215,10 @@ class Renderer:
                 n = tok.name
                 if n == "voice":
                     voice = tok.arg
+                    announce_tone()
+                elif n == "tone":
+                    tone = None if not tok.arg or tones.normalize(tok.arg) == "normal" else tok.arg
+                    announce_tone()
                 elif n == "speed":
                     speed = float(tok.arg)
                 elif n == "pause":
@@ -198,7 +227,8 @@ class Renderer:
                     add_gap(rng.uniform(0.4, 0.8))
                     since_breath = 1e9
                 else:
-                    add(self._nonverbal(n, tok.arg, voice), n)
+                    ev, p = tone_state()
+                    add(self._nonverbal(n, tok.arg, ev, p.breath_db), n)
                     if n in ("breath", "deep_breath", "sigh", "laugh", "gasp", "cough", "short_breath"):
                         since_breath, breathed_just_now = 0.0, True
                     add_gap(rng.uniform(0.06, 0.18))
@@ -206,24 +236,25 @@ class Renderer:
 
             for sentence in split_sentences(tok.text):
                 for chunk in self._chunks(sentence):
+                    ev, p = tone_state()
                     if cfg.auto_breaths and not breathed_just_now:
-                        limit = rng.uniform(*cfg.breath_every)
+                        limit = rng.uniform(*cfg.breath_every) * p.breath
                         if since_breath > limit:
                             first = since_breath > 1e8
                             depth = rng.uniform(0.85, 1.15) if first else rng.uniform(0.5, 0.95)
                             if silent_for > 0.4 and rng.random() < cfg.mouth_clicks:
-                                add(self._nonverbal("click", None, voice), "estalo (auto)")
+                                add(self._nonverbal("click", None, ev), "estalo (auto)")
                                 add_gap(rng.uniform(0.03, 0.08))
-                            add(self._nonverbal("breath", str(depth), voice), "respira (auto)")
+                            add(self._nonverbal("breath", str(depth), ev, p.breath_db), "respira (auto)")
                             add_gap(rng.uniform(0.04, 0.12))
                             since_breath = 0.0
-                    a = self._speak(chunk, voice, speed)
+                    a = self._speak(chunk, ev, speed * p.speed, p.gain_db)
                     add(a, f"fala: {chunk}")
                     dur = len(a) / cfg.sr
                     since_breath += dur
                     breathed_just_now = False
                     silent_for = 0.0
-                    add_gap(self._gap_after(chunk))
+                    add_gap(self._gap_after(chunk) * p.pause)
 
         parts.append(self._silence(cfg.tail))
         return self._post(np.concatenate(parts))

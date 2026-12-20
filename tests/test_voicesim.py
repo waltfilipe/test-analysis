@@ -97,3 +97,37 @@ def test_resolve_model_local_folder(tmp_path):
     assert resolve_model(str(tmp_path)) == str(tmp_path)
     with pytest.raises(FileNotFoundError):
         resolve_model("nao_existe")
+
+
+def test_tones_reference_and_presets(tmp_path):
+    import soundfile as sf
+
+    from voicesim import tones
+
+    (tmp_path / "Ana").mkdir()
+    sf.write(tmp_path / "bravo.wav", np.zeros(SR // 10), SR)
+    sf.write(tmp_path / "Ana" / "meloso.wav", np.zeros(SR // 10), SR)
+
+    class Cloner(ToneBackend):
+        supports_reference = True
+
+        def __init__(self):
+            self.calls = []
+
+        def synthesize(self, text, voice=None, speed=1.0):
+            self.calls.append((text.strip(), voice, speed))
+            return super().synthesize(text, voice, speed)
+
+    b = Cloner()
+    r = Renderer(Config(seed=0, auto_breaths=False, humanize=False, tones_dir=str(tmp_path), voice="Ana"),
+                 backend=b)
+    r.render("Neutro. [tom: Bravo] Grito. [tom: meloso] Doce. [tom: irônico] Claro. [tom: normal] Fim.")
+    by_text = {t: (v, s) for t, v, s in b.calls}
+    assert by_text["Neutro."] == ("Ana", 1.0)
+    assert by_text["Grito."][0].endswith("bravo.wav") and by_text["Grito."][1] > 1.0
+    assert by_text["Doce."][0].endswith("meloso.wav") and by_text["Doce."][1] < 1.0   # pasta do falante
+    assert by_text["Claro."][0] == "Ana" and by_text["Claro."][1] < 1.0               # só preset
+    assert by_text["Fim."] == ("Ana", 1.0)
+    assert any("ironico" in w or "irônico" in w for w in r.warnings)
+    assert tones.normalize("Sarcástico") == "ironico"
+    assert set(tones.available(str(tmp_path))) == {"bravo", "Ana/meloso"}
