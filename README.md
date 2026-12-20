@@ -86,6 +86,27 @@ python -m voicesim exemplos/conversa.txt -b xtts -v "Ana Florence" -o saida/ana.
 
 **4. Kokoro e Edge** também têm vozes prontas (`--listar-vozes`). As do Kokoro rodam offline e as do Edge precisam de internet.
 
+## Sons reais (respirações, suspiros, gemidos...)
+
+Os sons sintetizados são aproximados. Para o máximo de realismo, use gravações reais. Se existir a pasta `amostras/sons/<tipo>/`, a marcação `[tipo]` sorteia uma das gravações dela no lugar do som sintetizado. Cada uso varia um pouco o volume e a duração, não repete a última amostra e, em sons com voz (gemido, risada, suspiro, hmm), ajusta o tom ao da voz que está falando.
+
+- O nome da pasta pode ser uma marcação conhecida em português ou inglês (`respira`, `suspiro`, `risada`, `gemido`...) ou **um tipo novo**: com a pasta `amostras/sons/bocejo/`, `[bocejo]` passa a funcionar.
+- As respirações automáticas entre frases também passam a usar `respira/`.
+
+**Extrair de áudios que você já tem:**
+
+```bash
+python -m voicesim --extrair audio1.wav audio2.wav
+```
+
+As respirações encontradas (trechos audíveis sem voz entre as falas) vão direto para `amostras/sons/respira/`. Os sons vocais curtos e isolados (gemidos, "hmm", risadinhas, mas às vezes uma palavra solta) vão para `amostras/sons/_revisar/`: ouça e mova cada um para a pasta do tipo certo, e apague o que for palavra. Confira também `respira/` e apague o que não soar como respiração. Para ver o que está no banco:
+
+```bash
+python -m voicesim --listar-tons
+```
+
+As gravações ficam fora do git.
+
 ## Tons de voz (meloso, bravo, irônico...)
 
 ```
@@ -169,6 +190,8 @@ Cada marcação tem nome em português ou em inglês. Acentos e maiúsculas são
 | `[hmm]`, `[uhum]` | hesitação e concordância de boca fechada |
 | `[estalo]`, `[engole]` | estalo de lábios e engolir saliva |
 | `[tosse]`, `[pigarro]`, `[susto]` | tosse, limpar a garganta, inspiração de susto |
+| `[gemido]` | gemido (bem melhor com gravações em `amostras/sons/gemido/`) |
+| `[qualquer_nome]` | qualquer som com a pasta `amostras/sons/qualquer_nome/` |
 | `[pausa 0.8]` | silêncio, em segundos |
 | `[voz: nome]`, `[velocidade: 1.1]` | troca a voz ou a velocidade dali em diante |
 | `[tom: bravo]`, `[tom: normal]` | troca o tom de voz (veja "Tons de voz") |

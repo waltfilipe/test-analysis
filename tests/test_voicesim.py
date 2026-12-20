@@ -29,9 +29,11 @@ def test_parse_tags_pt_en_and_accents():
     assert isinstance(toks[0], Text) and toks[0].text.strip() == "Oi"
 
 
-def test_unknown_tag_raises():
-    with pytest.raises(ValueError):
-        parse("[dança]")
+def test_unknown_tag_needs_sound_folder(tmp_path):
+    assert parse("[bocejo]")[0].name == "bocejo"
+    r = Renderer(Config(seed=0, sounds_dir=str(tmp_path)), backend=ToneBackend())
+    with pytest.raises(ValueError, match="bocejo"):
+        r.render("Oi [bocejo]")
 
 
 def test_split_sentences():
@@ -131,3 +133,42 @@ def test_tones_reference_and_presets(tmp_path):
     assert any("ironico" in w or "irônico" in w for w in r.warnings)
     assert tones.normalize("Sarcástico") == "ironico"
     assert set(tones.available(str(tmp_path))) == {"bravo", "Ana/meloso"}
+
+
+def test_sample_bank_replaces_synthesis_and_accepts_new_types(tmp_path):
+    import soundfile as sf
+
+    for folder in ("respira", "gemido", "bocejo"):
+        (tmp_path / folder).mkdir()
+        for i in range(2):
+            t = np.arange(int(0.4 * SR)) / SR
+            sf.write(tmp_path / folder / f"{i}.wav", 0.2 * np.sin(2 * np.pi * (200 + 50 * i) * t), SR)
+    (tmp_path / "_revisar").mkdir()
+    sf.write(tmp_path / "_revisar" / "x.wav", np.zeros(100), SR)
+
+    r = Renderer(Config(seed=0, sounds_dir=str(tmp_path), auto_breaths=False), backend=ToneBackend())
+    assert r.bank.types() == {"breath": 2, "moan": 2, "bocejo": 2}   # _revisar é ignorada
+    a = r.render("Oi. [respira] Tudo bem? [gemido] [bocejo] [bocejo] Fim.")
+    assert np.isfinite(a).all()
+    labels = [l for _, l in r.log]
+    assert labels.count("bocejo") == 2 and "moan" in labels
+
+
+def test_extract_finds_breath_between_speech(tmp_path):
+    import soundfile as sf
+
+    from voicesim.samples import extract
+
+    rng = np.random.default_rng(0)
+    t = np.arange(int(0.8 * SR)) / SR
+    speech = 0.3 * np.sign(np.sin(2 * np.pi * 150 * t)) * np.hanning(len(t))   # "fala" vozeada
+    from voicesim import dsp
+
+    breath = 0.03 * dsp.set_rms(dsp.bandpass(rng.standard_normal(int(0.5 * SR)), 500, 3500, SR), 1)
+    breath *= np.hanning(len(breath))
+    sil = np.zeros(int(0.3 * SR))
+    x = np.concatenate([speech, sil, breath, sil, speech])
+    sf.write(tmp_path / "in.wav", x, SR)
+    found = extract(str(tmp_path / "in.wav"), str(tmp_path / "out"))
+    breaths = [(s, e) for k, s, e, _ in found if k == "respira"]
+    assert len(breaths) == 1 and 1.0 < breaths[0][0] < 1.2 and 1.5 < breaths[0][1] < 1.75

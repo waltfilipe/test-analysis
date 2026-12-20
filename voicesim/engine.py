@@ -13,7 +13,7 @@ import numpy as np
 import soundfile as sf
 from scipy import signal
 
-from . import dsp, effects, nonverbal, tones
+from . import dsp, effects, nonverbal, samples, tones
 from .script import Tag, Text, parse, split_sentences
 from .tts import TTSBackend, get_backend
 
@@ -27,6 +27,7 @@ class Config:
     speed: float = 1.0
     tone: str | None = None           # tom inicial (ver tones.py)
     tones_dir: str | None = "amostras/tons"  # pasta com <tom>.wav de referência
+    sounds_dir: str | None = "amostras/sons"  # pastas <tipo>/ com gravações reais de sons não-verbais
     lang: str | None = None  # repassado ao backend (kokoro: 'p', xtts: 'pt')
     sr: int = 24000
     seed: int | None = None
@@ -69,6 +70,7 @@ class Renderer:
         self._f0: dict[str, float] = {}
         self.log: list[tuple[float, str]] = []
         self.warnings: list[str] = []
+        self.bank = samples.SampleBank(self.cfg.sounds_dir, self.cfg.sr)
 
     # ------------------------------------------------------------------ util
     def _resample(self, a: np.ndarray, sr: int) -> np.ndarray:
@@ -113,7 +115,13 @@ class Renderer:
 
     def _nonverbal(self, name: str, arg: str | None, voice: str | None, breath_extra_db: float = 0.0) -> np.ndarray:
         f0 = self._f0.get(voice or "_default", 160.0)
-        x = nonverbal.SOUNDS[name](self.cfg.sr, self.rng, f0, arg)
+        if self.bank.has(name):
+            x = self.bank.get(name, self.rng, f0)
+        elif name in nonverbal.SOUNDS:
+            x = nonverbal.SOUNDS[name](self.cfg.sr, self.rng, f0, arg)
+        else:
+            raise ValueError(f"marcação desconhecida: [{name}]. Para um som novo, crie a pasta "
+                             f"{self.cfg.sounds_dir}/{name}/ com gravações dele.")
         if name in ("breath", "short_breath", "deep_breath", "exhale", "gasp"):
             db = self.cfg.breath_db + breath_extra_db + (6 if name == "gasp" else 0)
         elif name in ("click", "swallow"):
@@ -229,7 +237,7 @@ class Renderer:
                 else:
                     ev, p = tone_state()
                     add(self._nonverbal(n, tok.arg, ev, p.breath_db), n)
-                    if n in ("breath", "deep_breath", "sigh", "laugh", "gasp", "cough", "short_breath"):
+                    if n in ("breath", "deep_breath", "sigh", "laugh", "gasp", "cough", "short_breath", "moan"):
                         since_breath, breathed_just_now = 0.0, True
                     add_gap(rng.uniform(0.06, 0.18))
                 continue

@@ -12,7 +12,7 @@ import sys
 
 import numpy as np
 
-from . import effects, nonverbal, tones
+from . import effects, nonverbal, samples, tones
 from .engine import SPEECH_RMS, Config, Renderer, save
 from .tts import BACKENDS
 
@@ -45,6 +45,9 @@ def main(argv=None):
     p.add_argument("--tom", help="tom inicial (meloso, bravo, ironico, triste...); no roteiro use [tom: nome]")
     p.add_argument("--tons", default="amostras/tons", help="pasta com os áudios de referência de cada tom")
     p.add_argument("--listar-tons", action="store_true", help="lista os tons com preset e os com áudio na pasta")
+    p.add_argument("--sons", default="amostras/sons", help="pasta do banco de sons reais (<tipo>/*.wav)")
+    p.add_argument("--extrair", nargs="+", metavar="AUDIO",
+                   help="recorta respirações e sons vocais desses áudios para a pasta --sons e sai")
     p.add_argument("--lang", help="idioma do backend (kokoro: p = pt-BR; xtts: pt)")
     p.add_argument("--velocidade", type=float, default=1.0)
     p.add_argument("--sr", type=int, default=24000, help="taxa de amostragem de saída")
@@ -74,10 +77,24 @@ def main(argv=None):
     if a.ref_texto:
         bkw["ref_text"] = a.ref_texto
 
+    if a.extrair:
+        total = {}
+        for path in a.extrair:
+            for kind, s, t, name in samples.extract(path, a.sons, sr=a.sr):
+                total[kind] = total.get(kind, 0) + 1
+                print(f"  {kind:9s} {s:6.2f}-{t:6.2f}s  {name}")
+        print(f"Recortes: {total or 'nenhum'}.")
+        print(f"Ouça {a.sons}/_revisar/ e mova cada arquivo para a pasta do tipo certo "
+              f"(ex.: {a.sons}/gemido/, {a.sons}/risada/, {a.sons}/suspiro/). Apague o que for palavra.")
+        print("Respirações já foram para respira/; apague as que não soarem como respiração.")
+        return
+
     if a.listar_tons:
         print("Tons com ajuste de ritmo:", ", ".join(sorted(tones.PRESETS)))
         refs = tones.available(a.tons)
         print(f"Tons com áudio de referência em {a.tons}:", ", ".join(refs) if refs else "nenhum")
+        bank = samples.SampleBank(a.sons, a.sr).types()
+        print(f"Sons reais em {a.sons}:", ", ".join(f"{k} ({n})" for k, n in bank.items()) if bank else "nenhum")
         return
 
     if a.listar_vozes:
@@ -99,7 +116,7 @@ def main(argv=None):
         p.error("informe um arquivo de roteiro ou --texto")
 
     cfg = Config(
-        backend=a.backend, voice=a.voz, speed=a.velocidade, tone=a.tom, tones_dir=a.tons, lang=a.lang, sr=a.sr, seed=a.seed,
+        backend=a.backend, voice=a.voz, speed=a.velocidade, tone=a.tom, tones_dir=a.tons, sounds_dir=a.sons, lang=a.lang, sr=a.sr, seed=a.seed,
         auto_breaths=not a.sem_respiracao_auto, mouth_clicks=a.estalos, humanize=not a.sem_humanizar,
         breath_db=a.respiracao_db, room=a.sala, reverb_mix=a.reverb, ambience=a.ambiente,
         ambience_db=a.ambiente_db, phone=a.telefone, backend_kwargs=bkw,

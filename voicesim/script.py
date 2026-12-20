@@ -21,6 +21,8 @@ Marcações aceitas (português ou inglês, sem diferenciar acentos/maiúsculas)
     [engole]                  engolir saliva
     [tosse] [pigarro]         tosse / limpar a garganta
     [susto]                   inspiração de susto
+    [gemido]                  gemido (melhor com gravações reais em amostras/sons/gemido/)
+    [qualquer_nome]           qualquer som que tenha a pasta amostras/sons/qualquer_nome/
     [pausa 0.5]               silêncio (segundos)
     [voz: nome]               troca a voz (diálogos)
     [velocidade: 1.1]         velocidade da fala
@@ -60,6 +62,7 @@ ALIASES = {
     "cough": ["tosse", "tossir", "cough"],
     "throat": ["pigarro", "pigarrear", "clears_throat", "throat"],
     "gasp": ["susto", "gasp", "gasps", "ofego"],
+    "moan": ["gemido", "geme", "gemer", "gemendo", "moan", "groan"],
     "pause": ["pausa", "pause", "silencio", "espera"],
     "voice": ["voz", "voice", "falante", "speaker"],
     "speed": ["velocidade", "speed", "ritmo"],
@@ -86,7 +89,8 @@ def parse_tag(body: str) -> Tag:
         full = _norm(body)
         if full in _LOOKUP:
             return Tag(_LOOKUP[full])
-        raise ValueError(f"marcação desconhecida: [{body}]")
+        # marcação nova: vale se existir a pasta amostras/sons/<nome>/ (o motor confere)
+        return Tag(key, arg)
     return Tag(_LOOKUP[key], arg)
 
 

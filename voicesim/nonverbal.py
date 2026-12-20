@@ -127,6 +127,23 @@ def hum(sr: int, rng: np.random.Generator, f0: float = 150.0, kind: str = "hmm")
     return dsp.set_rms(dsp.fade(v, sr, 0.02, 0.04), 0.6)
 
 
+def moan(sr: int, rng: np.random.Generator, f0: float = 150.0) -> np.ndarray:
+    """Gemido: vogal soprada e sustentada, com o tom subindo e descendo devagar.
+
+    A versão sintetizada é aproximada; com gravações em amostras/sons/gemido/ o resultado é muito melhor.
+    """
+    n = _n(rng.uniform(0.6, 1.1), sr)
+    peak = rng.uniform(1.05, 1.2)
+    f0c = dsp.time_curve(n, [(0, f0 * 0.95), (0.35, f0 * peak), (1, f0 * 0.8)])
+    f0c = f0c * (1 + 0.015 * np.sin(2 * np.pi * rng.uniform(4, 6) * np.arange(n) / sr))
+    v = _voiced(n, sr, rng, f0c, vowel=str(rng.choice(["a", "schwa", "o"])), breathiness=0.9)
+    noise = dsp.lowpass(dsp.formants(dsp.pink_noise(n, rng), dsp.VOWELS["h"], sr), 6000, sr)
+    voicing = dsp.time_curve(n, [(0, 0.2), (0.25, 0.85), (0.8, 0.7), (1, 0.2)])
+    x = dsp.set_rms(v, 1) * voicing + 0.5 * dsp.set_rms(noise, 1) * (1.1 - voicing)
+    x = x * dsp.envelope(n, attack=0.3, a_shape=0.9, r_shape=1.4)
+    return dsp.set_rms(dsp.fade(x, sr, 0.02, 0.06), 0.7)
+
+
 def mouth_click(sr: int, rng: np.random.Generator, count: int | None = None) -> np.ndarray:
     """Estalo de lábios / língua (o som de abrir a boca antes de falar)."""
     count = int(rng.integers(1, 3)) if count is None else count
@@ -208,4 +225,5 @@ SOUNDS = {
     "cough": lambda sr, rng, f0, arg: cough(sr, rng, f0),
     "throat": lambda sr, rng, f0, arg: throat_clear(sr, rng, f0),
     "gasp": lambda sr, rng, f0, arg: gasp(sr, rng),
+    "moan": lambda sr, rng, f0, arg: moan(sr, rng, f0),
 }
