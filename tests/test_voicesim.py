@@ -1,0 +1,91 @@
+import shutil
+
+import numpy as np
+import pytest
+
+from voicesim import Config, Renderer, parse
+from voicesim import effects, nonverbal
+from voicesim.script import Tag, Text, split_sentences
+from voicesim.tts import TTSBackend
+
+SR = 24000
+
+
+class ToneBackend(TTSBackend):
+    """Backend falso: um tom com 'sílabas', para testar sem modelo de TTS."""
+    name = "tone"
+
+    def synthesize(self, text, voice=None, speed=1.0):
+        n = int(0.06 * SR * max(1, len(text.split())) / speed)
+        t = np.arange(n) / SR
+        return (0.3 * np.sin(2 * np.pi * 180 * t) * (0.5 + 0.5 * np.sin(2 * np.pi * 4 * t))).astype(np.float32), SR
+
+
+def test_parse_tags_pt_en_and_accents():
+    toks = parse("Oi [risada] tudo [Respiração] bem? [pausa 0.5] [voz: pf_dora] [laughs]\n\nFim.")
+    names = [t.name for t in toks if isinstance(t, Tag)]
+    assert names == ["laugh", "breath", "pause", "voice", "laugh", "paragraph"]
+    assert [t.arg for t in toks if isinstance(t, Tag) and t.name in ("pause", "voice")] == ["0.5", "pf_dora"]
+    assert isinstance(toks[0], Text) and toks[0].text.strip() == "Oi"
+
+
+def test_unknown_tag_raises():
+    with pytest.raises(ValueError):
+        parse("[dança]")
+
+
+def test_split_sentences():
+    assert split_sentences("Oi. Tudo bem? Então... ok!") == ["Oi.", "Tudo bem?", "Então...", "ok!"]
+
+
+@pytest.mark.parametrize("name", list(nonverbal.SOUNDS))
+def test_nonverbal_sounds_are_sane(name):
+    rng = np.random.default_rng(0)
+    x = nonverbal.SOUNDS[name](SR, rng, 160.0, None)
+    assert x.ndim == 1 and len(x) > SR * 0.01
+    assert np.isfinite(x).all()
+    assert 0 < np.sqrt(np.mean(x**2)) < 5
+
+
+@pytest.mark.parametrize("kind", effects.AMBIENCES)
+def test_ambiences(kind):
+    x = effects.ambience(SR, SR, np.random.default_rng(0), kind)
+    assert np.isfinite(x).all() and len(x) == SR
+
+
+def test_render_with_fake_backend_is_deterministic():
+    script = "Oi, tudo bem? [risada] Faz tempo.\n\n[suspiro] Então... [pausa 0.3] é isso."
+    cfg = dict(seed=42, room="sala", ambience="cafe", phone=True)
+    a = Renderer(Config(**cfg), backend=ToneBackend()).render(script)
+    b = Renderer(Config(**cfg), backend=ToneBackend()).render(script)
+    assert np.array_equal(a, b)
+    assert np.isfinite(a).all() and np.max(np.abs(a)) <= 1.0
+    assert len(a) / SR > 3
+
+
+def test_auto_breaths_inserted():
+    r = Renderer(Config(seed=1, breath_every=(0.1, 0.2)), backend=ToneBackend())
+    r.render("Primeira frase aqui. Segunda frase aqui. Terceira frase aqui.")
+    assert sum("respira (auto)" in label for _, label in r.log) >= 2
+
+
+def test_native_tags_go_to_text():
+    class Native(ToneBackend):
+        native_tags = {"laugh": "[laughs]"}
+        seen = []
+
+        def synthesize(self, text, voice=None, speed=1.0):
+            self.seen.append(text)
+            return super().synthesize(text, voice, speed)
+
+    b = Native()
+    r = Renderer(Config(seed=0, auto_breaths=False), backend=b)
+    r.render("Oi [risada] tudo bem")
+    assert any("[laughs]" in s for s in b.seen)
+    assert not any(label == "laugh" for _, label in r.log)
+
+
+@pytest.mark.skipif(not shutil.which("espeak-ng"), reason="espeak-ng não instalado")
+def test_render_espeak():
+    a = Renderer(Config(backend="espeak", seed=0)).render("Olá. [respira] Teste.")
+    assert len(a) > SR

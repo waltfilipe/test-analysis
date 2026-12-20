@@ -1,0 +1,8 @@
+# Diálogo entre duas vozes (nomes de voz do Kokoro; troque conforme o backend)
+[voz: pf_dora] Você viu a mensagem que eu te mandei ontem?
+
+[voz: pm_alex] [hmm] Vi sim. [respira] Mas confesso que não entendi direito.
+
+[voz: pf_dora] [risada] Tudo bem, eu explico de novo. [pausa 0.4] É mais simples do que parece.
+
+[voz: pm_alex] [uhum] Pode falar.

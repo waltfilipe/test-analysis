@@ -1,0 +1,10 @@
+# Exemplo de roteiro. Linhas com # são comentários.
+# Linha em branco = novo parágrafo (pausa maior + respiração).
+
+[estalo] Oi, tudo bem? [risada] Nossa, faz tempo que a gente não se fala.
+
+[respira] Então... [pausa 0.6] eu queria te contar uma coisa. [hmm] Não sei nem por onde começar.
+
+[suspiro] Lembra daquele projeto que eu comentei? Pois é, deu tudo certo no final, mesmo com todos os problemas que a gente teve no caminho, as reuniões intermináveis e aquele prazo apertado.
+
+[riso] Eu sei, eu sei. [pigarro] Mas enfim, [respira_curta] queria te agradecer pela ajuda.

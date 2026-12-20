@@ -1,0 +1,134 @@
+# voicesim: fala humana realista em Python
+
+O voicesim transforma um **roteiro com marcações** em áudio de uma pessoa falando. Ele junta três camadas:
+
+1. **Voz (TTS)**: um motor neural de texto-para-fala, que você escolhe (Kokoro, XTTS, Bark, Edge ou espeak).
+2. **Sons do corpo**: respiração, suspiro, risada, "hmm", estalo de boca, engolir, tosse e pigarro. São sintetizados por modelos de fonte e filtro (ruído turbulento, pulsos glotais com jitter e shimmer, formantes) e variam a cada uso, então nunca soam como o mesmo sample repetido. O tom da risada e do suspiro é estimado da própria voz gerada.
+3. **Acústica**: microfone, sala (reverb), ruído de fundo (sala, escritório, rua, café, carro), compressão e simulação de telefone.
+
+Além das marcações explícitas, o motor **respira sozinho** entre frases (a cada 2,5 a 6 s de fala), quebra frases longas nas vírgulas para "pegar ar", às vezes estala a boca antes de começar a falar e varia levemente o ritmo, o volume e as pausas.
+
+## Instalação
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e .                 # núcleo (numpy, scipy, soundfile)
+pip install -e ".[kokoro]"       # + um backend de voz (veja a tabela abaixo)
+```
+
+Também é preciso ter o `espeak-ng` (o Kokoro usa para fonemas em português) e o `ffmpeg` (para saída mp3 e para o backend edge):
+
+```bash
+sudo apt install espeak-ng ffmpeg      # Linux
+```
+
+```bash
+brew install espeak-ng ffmpeg          # macOS
+```
+
+| backend | realismo | offline | precisa de GPU | instalar | vozes pt-BR |
+|---------|----------|---------|----------------|----------|-------------|
+| `xtts`  | ★★★★★ | sim | recomendado | `pip install -e ".[xtts]"` | **clona qualquer voz** a partir de um `.wav` de 6 a 30 s; ou `"Ana Florence"`, `"Claribel Dervla"`... |
+| `kokoro`| ★★★★☆ | sim | não | `pip install -e ".[kokoro]"` | `pf_dora`, `pm_alex`, `pm_santa` |
+| `edge`  | ★★★★☆ | não (internet) | não | `pip install -e ".[edge]"` | `pt-BR-FranciscaNeural`, `pt-BR-AntonioNeural`, `pt-BR-ThalitaNeural`... |
+| `bark`  | ★★★★☆ | sim | sim | `pip install -e ".[bark]"` | `v2/pt_speaker_0` a `9` (gera risadas e suspiros nativos) |
+| `espeak`| ★☆☆☆☆ | sim | não | já vem com o espeak-ng | `pt-br` (robótico, serve só para testar) |
+
+Para começar, use o **Kokoro**, que é leve e roda em CPU. Para o máximo de realismo, ou para imitar uma voz específica (com autorização da pessoa), use o **XTTS** com um `.wav` de referência.
+
+## Uso
+
+```bash
+# arquivo de roteiro
+python -m voicesim exemplos/conversa.txt -o saida/conversa.wav -b kokoro -v pf_dora
+
+# texto direto, num café, com pouco reverb
+python -m voicesim -t "Oi! [risada] Tudo bem? [respira] Então..." -b edge \
+    --ambiente cafe --ambiente-db -30 --sala quarto -o saida/oi.mp3
+
+# clonando uma voz com XTTS e simulando uma ligação
+python -m voicesim exemplos/conversa.txt -b xtts -v minha_voz.wav --telefone -o saida/ligacao.wav
+
+# diálogo com duas vozes
+python -m voicesim exemplos/dialogo.txt -b kokoro -o saida/dialogo.wav
+
+# ouvir cada som não-verbal isolado (não precisa de TTS)
+python -m voicesim --demo-sons saida/sons --f0 200
+```
+
+Veja todas as opções com `python -m voicesim -h`. As principais:
+
+| opção | efeito |
+|-------|--------|
+| `--sala` | `nenhuma`, `estudio`, `quarto`, `sala`, `escritorio`, `banheiro`, `salao` |
+| `--ambiente`, `--ambiente-db` | ruído de fundo e o volume dele relativo à fala (−45 é discreto, −30 é bem presente) |
+| `--respiracao-db` | volume das respirações (padrão −14 dB relativo à fala) |
+| `--sem-respiracao-auto` | respira só onde o roteiro tiver a marcação |
+| `--estalos 0..1` | frequência de estalos de boca |
+| `--telefone` | banda de 300 a 3400 Hz, codec μ-law a 8 kHz |
+| `--seed N` | resultado reproduzível |
+| `--verbose` | mostra a linha do tempo (o que foi colocado e em que segundo) |
+
+### Em Python
+
+```python
+from voicesim import render_script
+
+render_script(
+    "[estalo] Oi, tudo bem? [risada] Faz tempo! [suspiro] Bom, vamos lá.",
+    "saida/teste.wav",
+    backend="kokoro", voice="pf_dora", room="sala", ambience="escritorio", seed=7,
+)
+```
+
+## Marcações do roteiro
+
+Cada marcação tem nome em português ou em inglês. Acentos e maiúsculas são ignorados.
+
+| marcação | som |
+|----------|-----|
+| `[respira]` / `[respira 1.4]` | inspiração (o número é a profundidade, de 0,4 a 1,6) |
+| `[respira_curta]`, `[respira_fundo]`, `[expira]` | variações de respiração |
+| `[suspiro]` | suspiro com voz soprada descendente |
+| `[risada]` / `[risada 1.5]`, `[riso]` | risada (o número é a intensidade) e risinho pelo nariz |
+| `[hmm]`, `[uhum]` | hesitação e concordância de boca fechada |
+| `[estalo]`, `[engole]` | estalo de lábios e engolir saliva |
+| `[tosse]`, `[pigarro]`, `[susto]` | tosse, limpar a garganta, inspiração de susto |
+| `[pausa 0.8]` | silêncio, em segundos |
+| `[voz: nome]`, `[velocidade: 1.1]` | troca a voz ou a velocidade dali em diante |
+| linha em branco | novo parágrafo: pausa maior e respiração |
+| `# texto` | comentário |
+
+Pontuação também conta: `...` gera uma pausa longa, `?` e `!` pausas médias, `,` pausas curtas.
+
+Com o backend **bark**, `[risada]`, `[suspiro]`, `[pigarro]` e `[susto]` são passados ao próprio modelo (`[laughs]`, `[sighs]`...), que os gera na voz do falante. Nos outros backends eles são sintetizados.
+
+## Dicas para ficar mais natural
+
+- Escreva como as pessoas falam: frases curtas, "tipo", "né", reticências, repetições ("eu, eu acho que...").
+- Não exagere nas marcações. Uma risada ou um suspiro por parágrafo já basta, e as respirações automáticas cuidam do resto.
+- Um ambiente discreto (`--ambiente sala --ambiente-db -45`) e um pouco de sala (`--sala quarto`) tiram o som de "seco demais" do TTS.
+- Gere algumas vezes com `--seed` diferentes e escolha a melhor tomada.
+
+## Estrutura
+
+```
+voicesim/
+  script.py     leitura do roteiro e das marcações
+  tts.py        backends de voz (kokoro, xtts, bark, edge, espeak)
+  nonverbal.py  respiração, suspiro, risada, tosse, estalos... (síntese procedural)
+  dsp.py        ruídos, filtros, formantes, fonte glotal, estimativa de tom
+  effects.py    microfone, reverb, ambientes, compressor, telefone
+  engine.py     monta a linha do tempo e aplica a cadeia de efeitos
+  cli.py        linha de comando
+exemplos/       roteiros de exemplo
+tests/          pytest (rodam sem modelo de TTS)
+```
+
+```bash
+pip install -e ".[dev]" && pytest
+```
+
+## Uso responsável
+
+Clonar a voz de alguém sem consentimento, ou usar áudio sintético para enganar pessoas (golpes, falsificações, desinformação), pode ser crime e viola os termos dos modelos. Use vozes próprias, vozes autorizadas ou as vozes padrão dos modelos.
