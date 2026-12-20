@@ -28,13 +28,47 @@ brew install espeak-ng ffmpeg          # macOS
 
 | backend | realismo | offline | precisa de GPU | instalar | vozes pt-BR |
 |---------|----------|---------|----------------|----------|-------------|
-| `xtts`  | ★★★★★ | sim | recomendado | `pip install -e ".[xtts]"` | **clona qualquer voz** a partir de um `.wav` de 6 a 30 s; ou `"Ana Florence"`, `"Claribel Dervla"`... |
+| `xtts`  | ★★★★★ | sim | recomendado | `pip install -e ".[xtts]"` | ~58 vozes prontas (`"Ana Florence"`...), clona de um `.wav` ou usa modelos prontos |
+| `f5`    | ★★★★★ | sim | recomendado | `pip install -e ".[f5]"` | modelo pt-BR pronto; clona de um `.wav` de 5 a 12 s |
 | `kokoro`| ★★★★☆ | sim | não | `pip install -e ".[kokoro]"` | `pf_dora`, `pm_alex`, `pm_santa` |
 | `edge`  | ★★★★☆ | não (internet) | não | `pip install -e ".[edge]"` | `pt-BR-FranciscaNeural`, `pt-BR-AntonioNeural`, `pt-BR-ThalitaNeural`... |
 | `bark`  | ★★★★☆ | sim | sim | `pip install -e ".[bark]"` | `v2/pt_speaker_0` a `9` (gera risadas e suspiros nativos) |
 | `espeak`| ★☆☆☆☆ | sim | não | já vem com o espeak-ng | `pt-br` (robótico, serve só para testar) |
 
 Para começar, use o **Kokoro**, que é leve e roda em CPU. Para o máximo de realismo, ou para imitar uma voz específica (com autorização da pessoa), use o **XTTS** com um `.wav` de referência.
+
+## Vozes prontas (sem treinar nada)
+
+**1. Vozes embutidas no XTTS.** O modelo XTTS v2 já vem com cerca de 58 vozes prontas. Todas falam português, porque o modelo é multilíngue. Na primeira vez ele baixa o modelo (~2 GB) e pede que você aceite a licença da Coqui (uso não comercial).
+
+```bash
+pip install -e ".[xtts]"
+```
+```bash
+python -m voicesim -b xtts --listar-vozes
+```
+```bash
+python -m voicesim exemplos/conversa.txt -b xtts -v "Ana Florence" -o saida/ana.wav
+```
+
+**2. Modelos prontos da comunidade.** Com `--modelo` você passa uma pasta local ou um repositório do Hugging Face (`usuario/repo` ou `usuario/repo/subpasta`), que é baixado uma vez e fica em cache.
+
+- **XTTS:** qualquer pasta no formato do [xtts-webui](https://github.com/daswer123/xtts-webui) ou da Coqui (`model.pth`, `config.json`, `vocab.json`). Se a pasta tiver um `reference.wav`, ele vira a voz padrão.
+  ```bash
+  python -m voicesim roteiro.txt -b xtts --modelo pasta_do_modelo -o saida/a.wav
+  ```
+- **F5-TTS pt-BR** ([firstpixel/F5-TTS-pt-br](https://huggingface.co/firstpixel/F5-TTS-pt-br), licença CC-BY-NC, ~5 GB): um modelo treinado só em português. Ele é o padrão do backend `f5`. Precisa de um áudio de referência de 5 a 12 s, e copia dele a voz, o jeito de falar e até a respiração.
+  ```bash
+  pip install -e ".[f5]"
+  ```
+  ```bash
+  python -m voicesim roteiro.txt -b f5 -v referencia.wav --ref-texto "o que é dito no áudio" -o saida/f5.wav
+  ```
+  Sem `--ref-texto`, ele transcreve o áudio sozinho com o Whisper.
+
+**3. Clonagem instantânea.** Também não é treino: passe um `.wav` de 6 a 30 s de fala limpa em `-v`, no `xtts` ou no `f5`. Use a sua voz, uma voz com autorização ou gravações de bancos com licença livre, como o [Common Voice](https://commonvoice.mozilla.org/pt) (CC0).
+
+**4. Kokoro e Edge** também têm vozes prontas (`--listar-vozes`). As do Kokoro rodam offline e as do Edge precisam de internet.
 
 ## Uso
 
@@ -115,7 +149,7 @@ Com o backend **bark**, `[risada]`, `[suspiro]`, `[pigarro]` e `[susto]` são pa
 ```
 voicesim/
   script.py     leitura do roteiro e das marcações
-  tts.py        backends de voz (kokoro, xtts, bark, edge, espeak)
+  tts.py        backends de voz (kokoro, xtts, f5, bark, edge, espeak)
   nonverbal.py  respiração, suspiro, risada, tosse, estalos... (síntese procedural)
   dsp.py        ruídos, filtros, formantes, fonte glotal, estimativa de tom
   effects.py    microfone, reverb, ambientes, compressor, telefone

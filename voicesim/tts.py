@@ -4,7 +4,8 @@ Os imports pesados são feitos sob demanda, então só é preciso instalar o bac
 
 | backend | qualidade | offline | GPU | observações |
 |---------|-----------|---------|-----|-------------|
-| xtts    | ★★★★★     | sim     | recomendada | clona voz a partir de um .wav de 6-30 s |
+| xtts    | ★★★★★     | sim     | recomendada | ~58 vozes prontas, clona de um .wav, aceita modelos prontos |
+| f5      | ★★★★★     | sim     | recomendada | modelo pt-BR pronto; clona de um .wav de 5-12 s |
 | bark    | ★★★★☆     | sim     | recomendada | gera risadas/suspiros nativos; mais lento e imprevisível |
 | kokoro  | ★★★★☆     | sim     | não  | leve e rápido; vozes pt-BR: pf_dora, pm_alex, pm_santa |
 | edge    | ★★★★☆     | não     | não  | vozes neurais da Microsoft (pt-BR-FranciscaNeural, pt-BR-AntonioNeural...) |
@@ -30,6 +31,9 @@ class TTSBackend:
 
     def synthesize(self, text: str, voice: str | None = None, speed: float = 1.0) -> tuple[np.ndarray, int]:
         raise NotImplementedError
+
+    def list_voices(self) -> list[str]:
+        return [self.default_voice] if self.default_voice else []
 
 
 def _to_mono_float(a) -> np.ndarray:
@@ -74,31 +78,133 @@ class KokoroBackend(TTSBackend):
                                                                      speed=speed)]
         return (np.concatenate(chunks) if chunks else np.zeros(1, np.float32)), 24000
 
+    def list_voices(self):
+        return ["pf_dora", "pm_alex", "pm_santa"]
+
+
+def _device(device: str | None) -> str:
+    if device:
+        return device
+    try:
+        import torch
+
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        return "cpu"
+
+
+def resolve_model(model: str, patterns: list[str] | None = None) -> str:
+    """Aceita uma pasta local ou um repositório do Hugging Face ('usuario/repo' ou 'usuario/repo/subpasta').
+
+    Repositórios são baixados uma única vez para o cache do Hugging Face (~/.cache/huggingface).
+    """
+    if os.path.exists(model):
+        return model
+    parts = model.strip("/").split("/")
+    if len(parts) < 2:
+        raise FileNotFoundError(f"modelo não encontrado: {model}")
+    from huggingface_hub import snapshot_download  # pip install huggingface_hub
+
+    repo, sub = "/".join(parts[:2]), "/".join(parts[2:])
+    allow = [f"{sub}/{p}" if sub else p for p in (patterns or ["*"])]
+    root = snapshot_download(repo, allow_patterns=allow)
+    return os.path.join(root, sub) if sub else root
+
 
 class XTTSBackend(TTSBackend):
+    """XTTS v2. Três jeitos de usar, nenhum precisa de treino:
+
+    * vozes prontas embutidas no modelo:  voice="Ana Florence" (veja --listar-vozes)
+    * clonagem instantânea de um áudio:   voice="pessoa.wav" (6-30 s de fala limpa)
+    * modelo pronto de terceiros:         model="pasta/" ou model="usuario/repo[/subpasta]"
+      (pasta no formato do xtts-webui / Coqui: model.pth, config.json, vocab.json,
+       e opcionalmente speakers_xtts.pth e reference.wav)
+    """
+
     name = "xtts"
     default_voice = "Ana Florence"
 
-    def __init__(self, lang: str = "pt", device: str | None = None, **_):
-        from TTS.api import TTS  # pip install coqui-tts
+    def __init__(self, lang: str = "pt", device: str | None = None, model: str | None = None,
+                 temperature: float = 0.75, **_):
+        self.lang, self.temperature = lang, temperature
+        device = _device(device)
+        self._latents: dict[str, tuple] = {}
+        if model:
+            from TTS.tts.configs.xtts_config import XttsConfig
+            from TTS.tts.models.xtts import Xtts
 
-        self.lang = lang
-        self.tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2")
-        if device is None:
-            try:
-                import torch
+            d = resolve_model(model, ["*.pth", "*.json", "*.wav"])
+            cfg = XttsConfig()
+            cfg.load_json(os.path.join(d, "config.json"))
+            self.model = Xtts.init_from_config(cfg)
+            self.model.load_checkpoint(cfg, checkpoint_dir=d, use_deepspeed=False)
+            ref = os.path.join(d, "reference.wav")
+            if os.path.isfile(ref):  # modelos do xtts-webui trazem a voz de referência
+                self.default_voice = ref
+        else:
+            from TTS.api import TTS  # pip install coqui-tts
 
-                device = "cuda" if torch.cuda.is_available() else "cpu"
-            except ImportError:
-                device = "cpu"
-        self.tts.to(device)
-        self.sr = self.tts.synthesizer.output_sample_rate
+            self.model = TTS("tts_models/multilingual/multi-dataset/xtts_v2").synthesizer.tts_model
+        self.model.to(device)
+        self.sr = self.model.config.audio.output_sample_rate
+
+    def list_voices(self) -> list[str]:
+        sm = getattr(self.model, "speaker_manager", None)
+        return sorted(sm.speakers) if sm is not None and getattr(sm, "speakers", None) else []
+
+    def _cond(self, voice: str):
+        if voice not in self._latents:
+            if os.path.isfile(voice):
+                gpt, emb = self.model.get_conditioning_latents(audio_path=[voice])
+            else:
+                speakers = self.model.speaker_manager.speakers if self.model.speaker_manager else {}
+                if voice not in speakers:
+                    raise ValueError(f"voz '{voice}' não existe neste modelo. Use --listar-vozes "
+                                     "ou passe um arquivo .wav para clonar.")
+                gpt, emb = speakers[voice]["gpt_cond_latent"], speakers[voice]["speaker_embedding"]
+            self._latents[voice] = (gpt, emb)
+        return self._latents[voice]
 
     def synthesize(self, text, voice=None, speed=1.0):
-        voice = voice or self.default_voice
-        kw = {"speaker_wav": voice} if os.path.isfile(voice) else {"speaker": voice}
-        wav = self.tts.tts(text=text, language=self.lang, speed=speed, **kw)
-        return _to_mono_float(wav), self.sr
+        gpt, emb = self._cond(voice or self.default_voice)
+        out = self.model.inference(text, self.lang, gpt, emb, temperature=self.temperature,
+                                   speed=speed, enable_text_splitting=True)
+        return _to_mono_float(out["wav"]), self.sr
+
+
+class F5Backend(TTSBackend):
+    """F5-TTS com o modelo pt-BR pronto da comunidade (firstpixel/F5-TTS-pt-br, licença CC-BY-NC).
+
+    Clona a voz de um áudio curto de referência (5-12 s). Muito natural, inclusive em respirações
+    e entonação, porque copia o estilo do áudio de referência.
+    voice = caminho do .wav; ref_text = o que é dito nele (vazio = transcreve com Whisper).
+    """
+
+    name = "f5"
+    default_voice = None
+
+    def __init__(self, model: str | None = None, ref_text: str = "", device: str | None = None, **_):
+        from f5_tts.api import F5TTS  # pip install f5-tts
+
+        model = model or "firstpixel/F5-TTS-pt-br/pt-br"
+        path = model if os.path.isfile(model) else None
+        if path is None:
+            d = resolve_model(model, ["*.pt", "*.safetensors", "*.txt"])
+            cands = sorted(f for f in os.listdir(d) if f.endswith((".pt", ".safetensors")))
+            if not cands:
+                raise FileNotFoundError(f"nenhum checkpoint .pt/.safetensors em {d}")
+            path = os.path.join(d, "model_last.pt" if "model_last.pt" in cands else cands[-1])
+        vocab = os.path.join(os.path.dirname(path), "vocab.txt")
+        self.ref_text = ref_text
+        self.f5 = F5TTS(model="F5TTS_Base", ckpt_file=path,
+                        vocab_file=vocab if os.path.isfile(vocab) else "", device=_device(device))
+
+    def synthesize(self, text, voice=None, speed=1.0):
+        if not voice or not os.path.isfile(voice):
+            raise ValueError("o backend f5 precisa de um áudio de referência: -v referencia.wav")
+        wav, sr, _ = self.f5.infer(ref_file=voice, ref_text=self.ref_text, gen_text=text, speed=speed,
+                                   remove_silence=False)
+        return _to_mono_float(wav), sr
 
 
 class BarkBackend(TTSBackend):
@@ -132,6 +238,13 @@ class EdgeBackend(TTSBackend):
         if not shutil.which("ffmpeg"):
             raise RuntimeError("o backend edge precisa do ffmpeg para decodificar mp3")
 
+    def list_voices(self):
+        import asyncio
+
+        import edge_tts
+
+        return sorted(v["ShortName"] for v in asyncio.run(edge_tts.list_voices()) if v["Locale"].startswith("pt"))
+
     def synthesize(self, text, voice=None, speed=1.0):
         import asyncio
 
@@ -150,6 +263,7 @@ BACKENDS = {
     "espeak": EspeakBackend,
     "kokoro": KokoroBackend,
     "xtts": XTTSBackend,
+    "f5": F5Backend,
     "bark": BarkBackend,
     "edge": EdgeBackend,
 }
@@ -160,4 +274,9 @@ def get_backend(name: str, **kwargs) -> TTSBackend:
         cls = BACKENDS[name]
     except KeyError:
         raise ValueError(f"backend desconhecido: {name}. Opções: {', '.join(BACKENDS)}") from None
-    return cls(**kwargs)
+    try:
+        return cls(**kwargs)
+    except ImportError as e:
+        extra = {"espeak": None}.get(name, name)
+        raise RuntimeError(f"o backend '{name}' não está instalado ({e.name}). "
+                           f"Rode: pip install -e \".[{extra}]\"") from e

@@ -38,6 +38,10 @@ def main(argv=None):
     p.add_argument("-o", "--saida", default="saida/audio.wav", help="arquivo de saída (.wav/.flac/.ogg/.mp3)")
     p.add_argument("--backend", "-b", default="kokoro", choices=list(BACKENDS))
     p.add_argument("--voz", "-v", help="voz do backend (ou caminho de .wav para clonar no xtts)")
+    p.add_argument("--modelo", "-m", help="modelo pronto (xtts/f5): pasta local ou repositório do Hugging Face "
+                   "'usuario/repo[/subpasta]'")
+    p.add_argument("--ref-texto", default="", help="f5: transcrição do áudio de referência (vazio = automático)")
+    p.add_argument("--listar-vozes", action="store_true", help="lista as vozes prontas do backend e sai")
     p.add_argument("--lang", help="idioma do backend (kokoro: p = pt-BR; xtts: pt)")
     p.add_argument("--velocidade", type=float, default=1.0)
     p.add_argument("--sr", type=int, default=24000, help="taxa de amostragem de saída")
@@ -61,6 +65,20 @@ def main(argv=None):
         _demo_sounds(a.demo_sons, a.sr, a.seed, a.f0, a.sala)
         return
 
+    bkw = {}
+    if a.modelo:
+        bkw["model"] = a.modelo
+    if a.ref_texto:
+        bkw["ref_text"] = a.ref_texto
+
+    if a.listar_vozes:
+        from .tts import get_backend
+
+        kw = dict(bkw, **({"lang": a.lang} if a.lang else {}))
+        voices = get_backend(a.backend, **kw).list_voices()
+        print("\n".join(voices) if voices else "este backend não tem vozes prontas: passe um .wav com -v")
+        return
+
     if a.texto:
         script = a.texto
     elif a.roteiro == "-":
@@ -75,7 +93,7 @@ def main(argv=None):
         backend=a.backend, voice=a.voz, speed=a.velocidade, lang=a.lang, sr=a.sr, seed=a.seed,
         auto_breaths=not a.sem_respiracao_auto, mouth_clicks=a.estalos, humanize=not a.sem_humanizar,
         breath_db=a.respiracao_db, room=a.sala, reverb_mix=a.reverb, ambience=a.ambiente,
-        ambience_db=a.ambiente_db, phone=a.telefone,
+        ambience_db=a.ambiente_db, phone=a.telefone, backend_kwargs=bkw,
     )
     r = Renderer(cfg)
     audio = r.render(script)
@@ -87,5 +105,12 @@ def main(argv=None):
     print(f"OK: {a.saida} ({len(audio) / cfg.sr:.1f} s)")
 
 
+def run():
+    try:
+        main()
+    except (RuntimeError, ValueError, FileNotFoundError) as e:
+        sys.exit(f"erro: {e}")
+
+
 if __name__ == "__main__":
-    main()
+    run()

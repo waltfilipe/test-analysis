@@ -89,3 +89,11 @@ def test_native_tags_go_to_text():
 def test_render_espeak():
     a = Renderer(Config(backend="espeak", seed=0)).render("Olá. [respira] Teste.")
     assert len(a) > SR
+
+
+def test_resolve_model_local_folder(tmp_path):
+    from voicesim.tts import resolve_model
+
+    assert resolve_model(str(tmp_path)) == str(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        resolve_model("nao_existe")
