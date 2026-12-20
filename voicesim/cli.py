@@ -106,6 +106,11 @@ def main(argv=None):
 
 
 def run():
+    for stream in (sys.stdout, sys.stderr):  # console do Windows não usa UTF-8 por padrão
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except AttributeError:
+            pass
     try:
         main()
     except (RuntimeError, ValueError, FileNotFoundError) as e:

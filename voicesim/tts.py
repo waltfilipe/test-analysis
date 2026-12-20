@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import io
 import os
+
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 import shutil
 import subprocess
 import tempfile
@@ -278,5 +280,5 @@ def get_backend(name: str, **kwargs) -> TTSBackend:
         return cls(**kwargs)
     except ImportError as e:
         extra = {"espeak": None}.get(name, name)
-        raise RuntimeError(f"o backend '{name}' não está instalado ({e.name}). "
-                           f"Rode: pip install -e \".[{extra}]\"") from e
+        raise RuntimeError(f"o backend '{name}' não carregou: {e}\n"
+                           f"Se faltar pacote, rode: pip install -e \".[{extra}]\"") from e

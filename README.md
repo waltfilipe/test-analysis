@@ -26,6 +26,22 @@ sudo apt install espeak-ng ffmpeg      # Linux
 brew install espeak-ng ffmpeg          # macOS
 ```
 
+### Windows com placa Nvidia (XTTS)
+
+Esta sequência foi testada com Python 3.11, PyTorch 2.11 (CUDA 12.6) e coqui-tts 0.29 numa RTX 3050 de 4 GB. Instale o PyTorch primeiro, com as duas versões iguais: torch e torchaudio desencontrados quebram o carregamento.
+
+```bash
+python -m venv .venv
+```
+```bash
+.venv\Scripts\python -m pip install "torch==2.11.*" "torchaudio==2.11.*" --index-url https://download.pytorch.org/whl/cu126
+```
+```bash
+.venv\Scripts\python -m pip install -e ".[xtts]"
+```
+
+Na primeira execução o XTTS baixa o modelo (~2 GB) e pede para aceitar a licença da Coqui (CPML, uso não comercial). Para aceitar sem a pergunta interativa, defina `COQUI_TOS_AGREED=1` antes de rodar.
+
 | backend | realismo | offline | precisa de GPU | instalar | vozes pt-BR |
 |---------|----------|---------|----------------|----------|-------------|
 | `xtts`  | ★★★★★ | sim | recomendado | `pip install -e ".[xtts]"` | ~58 vozes prontas (`"Ana Florence"`...), clona de um `.wav` ou usa modelos prontos |
